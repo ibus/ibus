@@ -1757,6 +1757,7 @@ ibus_im_context_set_use_preedit (GtkIMContext *context, gboolean use_preedit)
     gtk_im_context_set_use_preedit (ibusimcontext->slave, use_preedit);
 }
 
+#if !GTK_CHECK_VERSION (4, 1, 2)
 static guint
 get_selection_anchor_point (IBusIMContext *ibusimcontext,
                             guint cursor_pos,
@@ -1821,7 +1822,6 @@ get_selection_anchor_point (IBusIMContext *ibusimcontext,
     return anchor;
 }
 
-#if !GTK_CHECK_VERSION (4, 1, 2)
 static void
 ibus_im_context_set_surrounding (GtkIMContext  *context,
                                  const gchar   *text,
@@ -1854,18 +1854,21 @@ ibus_im_context_set_surrounding_with_selection (GtkIMContext  *context,
     if (ibusimcontext->ibuscontext) {
         IBusText *ibustext;
         guint cursor_pos;
-        guint utf8_len;
+        guint anchor_pos;
         gchar *p;
 
         p = g_strndup (text, len);
         cursor_pos = g_utf8_strlen (p, cursor_index);
-        utf8_len = g_utf8_strlen(p, len);
+#if GTK_CHECK_VERSION (4, 1, 2)
+        anchor_pos = g_utf8_strlen (p, anchor_index);
+#else
+        anchor_pos = get_selection_anchor_point (ibusimcontext,
+                                                 cursor_pos,
+                                                 g_utf8_strlen (p, len));
+#endif
         ibustext = ibus_text_new_from_string (p);
         g_free (p);
 
-        gint anchor_pos = get_selection_anchor_point (ibusimcontext,
-                                                      cursor_pos,
-                                                      utf8_len);
         ibus_input_context_set_surrounding_text (ibusimcontext->ibuscontext,
                                                  ibustext,
                                                  cursor_pos,

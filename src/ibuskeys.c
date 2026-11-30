@@ -170,7 +170,7 @@ ibus_key_event_from_string (const gchar *string,
     *keyval = 0;
     *modifiers = 0;
 
-    for (p = tokens; *(p + 1) != NULL; p++) {
+    for (p = tokens; *p != NULL && *(p + 1) != NULL; p++) {
         gint i;
         for (i = 0; i < 32; i++) {
             if (g_strcmp0 (modifier_name[i], *p) != 0)
@@ -183,7 +183,7 @@ ibus_key_event_from_string (const gchar *string,
         }
     }
 
-    *keyval = ibus_keyval_from_name (*p);
+    *keyval = *p ? ibus_keyval_from_name (*p) : IBUS_KEY_VoidSymbol;
     if (*keyval != IBUS_KEY_VoidSymbol)
         retval = TRUE;
 _out:

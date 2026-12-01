@@ -115,6 +115,7 @@ _forward_method_cb (GObject *source_object,
     }
 
     g_dbus_method_invocation_return_value (invocation, variant);
+    g_variant_unref (variant);
 }
 
 static gboolean
@@ -381,11 +382,12 @@ ibus_portal_context_get_property (IBusPortalContext *portal_context,
             break;
         }
         g_variant_get (result, "(v)", &variant);
+        g_variant_unref (result);
         if (!variant) {
             g_warning ("No child in PostProcessKeyEvent");
             break;
         }
-        g_value_set_variant (value, variant);
+        g_value_take_variant (value, variant);
         break;
     case PROP_CONTENT_TYPE:
     case PROP_CLIENT_COMMIT_PREEDIT:

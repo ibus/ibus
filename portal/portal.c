@@ -115,6 +115,7 @@ _forward_method_cb (GObject *source_object,
     }
 
     g_dbus_method_invocation_return_value (invocation, variant);
+    g_variant_unref (variant);
 }
 
 static gboolean

@@ -1,5 +1,5 @@
 project('ibus',
-  [ 'c', 'vala' ],
+  'c',
   version: '1.5.35@0@'.format(run_command(
       'sh', '-c',
       '. "@0@" 2>/dev/null; test "x$IBUS_RELEASED" = "x1" && echo -n "" || echo -n "@1@"'.format(
@@ -53,7 +53,6 @@ endif
 # Some variables
 #-------------------------------------------------
 cc = meson.get_compiler('c')
-valac = meson.get_compiler('vala')
 source_root = meson.current_source_dir()
 build_root = meson.current_build_dir()
 po_dir = source_root / 'po'
@@ -106,7 +105,6 @@ gobject_dep = dependency('gobject-2.0', version: '>=' + min_glib_version)
 gio_dep = dependency('gio-2.0', version: '>=' + min_glib_version)
 gio_unix_dep = dependency('gio-unix-2.0', version: '>=' + min_glib_version)
 dbus_dep = dependency('dbus-1')
-posix_dep = valac.find_library('posix')
 json_glib_dep = dependency('json-glib-1.0', required: false)
 
 # Check to reconfigure build flags.
@@ -220,27 +218,46 @@ endif
 introspection_dep = dependency('gobject-introspection-1.0', version: '>= 0.6.8',
                                required: get_option('introspection'))
 enable_introspection = introspection_dep.found()
+introspection_args = []
 if enable_introspection
-  introspection_args = [ '--warn-all', ]
+  introspection_args += [ '--warn-all', ]
   if introspection_dep.version().version_compare('>=1.83.2')
     introspection_args += [ '--doc-format=gi-docgen', ]
   endif
 endif
 
 vapigen_bin = find_program('vapigen', required: get_option('vapi'))
-enable_vapi = vapigen_bin.found()
-if enable_vapi and not enable_introspection
-  error('VAPI support requires GObject introspection support')
+enable_vapi = vapigen_bin.found() and add_languages('vala', native: false)
+if enable_vapi
+  if not enable_introspection
+      error('VAPI support requires GObject introspection support')
+  endif
+  valac = meson.get_compiler('vala')
+  posix_dep = valac.find_library('posix')
 endif
+
+if not enable_vapi
+  foreach dep : [
+                  { 'option': 'engine', 'name': 'Engine' },
+                  { 'option': 'ui', 'name': 'UI' },
+                ]
+    if get_option(dep['option'])
+      error('@0@ requires VAPI support'.format(dep['name']))
+    endif
+  endforeach
+endif
+
+
 
 # Python
 pygobject_dep = dependency('pygobject-3.0', version: '>= 3.0.0',
                            required: false)
-enable_pygobject = pygobject_dep.found()
+enable_pygobject = pygobject_dep.found() and enable_introspection
+pyoverridesdir = ''
 if enable_pygobject
   pyoverridesdir = get_option('python-overrides-dir')
   if pyoverridesdir == ''
-    pyoverridesdir = run_command(python.full_path(), '-c',
+    pyoverridesdir = run_command(python, '-c',
                                  'import gi; print(gi._overridesdir)',
                                  check: true).stdout().strip()
   endif
@@ -447,7 +464,9 @@ endif
 if get_option('ui')
   subdir('ui')
 endif
-subdir('tools')
+if enable_vapi
+  subdir('tools')
+endif
 subdir('bus')
 if get_option('setup')
   subdir('setup')
@@ -504,7 +523,7 @@ summary({
   'Build dconf modules':           enable_dconf,
   'Build introspection':           enable_introspection,
   'IBus-1.0.gir scannerflags':     introspection_args,
-  'Build vala binding':            true,
+  'Build vala binding':            enable_vapi,
   'Build document':                get_option('gtk-doc'),
   'Build UI':                      get_option('ui'),
   'Build engine':                  get_option('engine'),

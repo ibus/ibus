@@ -34,6 +34,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 #include <assert.h>
 #include <stddef.h>
 #include <limits.h>
+#include <string.h>
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
 #include "FrameMgr.h"
@@ -50,6 +51,7 @@ extern void _Xi18nSetPropertyOffset (Xi18nOffsetCache *, Atom, unsigned long);
 static Bool WaitXConnectMessage (Display*, Window,
                                  XEvent*, XPointer);
 static Bool WaitXIMProtocol (Display*, Window, XEvent*, XPointer);
+static Bool WaitXClientDestroy (Display*, Window, XEvent*, XPointer);
 
 static XClient *NewXClient (Xi18n i18n_core, Window new_client)
 {
@@ -229,6 +231,17 @@ static void ReadXConnectMessage (XIMS ims, XClientMessageEvent *ev)
                             ClientMessage,
                             WaitXIMProtocol,
                             (XPointer)ims);
+    if (x_client) {
+        /* A client can exit without XCloseIM(), so watch its window to
+         * notice and free the connection and accept_win. */
+        XSelectInput (dpy, new_client, StructureNotifyMask);
+        _XRegisterFilterByType (dpy,
+                                new_client,
+                                DestroyNotify,
+                                DestroyNotify,
+                                WaitXClientDestroy,
+                                (XPointer)ims);
+    }
     event.xclient.type = ClientMessage;
     event.xclient.display = dpy;
     event.xclient.window = new_client;
@@ -454,6 +467,10 @@ static Bool Xi18nXDisconnect (XIMS ims, CARD16 connect_id)
                         x_client->accept_win,
                         WaitXIMProtocol,
                         (XPointer)ims);
+    _XUnregisterFilter (dpy,
+                        x_client->client_win,
+                        WaitXClientDestroy,
+                        (XPointer)ims);
     XFree (x_client);
     _Xi18nDeleteClient (i18n_core, connect_id);
     return True;
@@ -528,5 +545,43 @@ static Bool WaitXIMProtocol (Display *dpy,
         return True;
     }
     /*endif*/
+    return False;
+}
+
+static Bool WaitXClientDestroy (Display *dpy,
+                                Window win,
+                                XEvent *ev,
+                                XPointer client_data)
+{
+    XIMS ims = (XIMS) client_data;
+    Xi18n i18n_core = ims->protocol;
+    Xi18nClient *client;
+
+    if (ev->xdestroywindow.window != win)
+        return False;
+    /*endif*/
+    for (client = i18n_core->address.clients;
+         client != NULL;
+         client = client->next) {
+        XClient *x_client = (XClient *) client->trans_rec;
+        CARD16 connect_id = client->connect_id;
+        IMProtocol call_data;
+
+        if (x_client == NULL || x_client->client_win != win)
+            continue;
+        /*endif*/
+        /* The client is gone without XIM_CLOSE or XIM_DISCONNECT:
+         * let the server free its input contexts, then drop the
+         * connection.  No reply is sent, nobody would read it. */
+        memset (&call_data, 0, sizeof (IMProtocol));
+        call_data.major_code = XIM_DISCONNECT;
+        call_data.any.connect_id = connect_id;
+        if (i18n_core->address.improto)
+            i18n_core->address.improto (ims, &call_data);
+        /*endif*/
+        i18n_core->methods.disconnect (ims, connect_id);
+        return True;
+    }
+    /*endfor*/
     return False;
 }

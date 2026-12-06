@@ -105,6 +105,7 @@ class Panel : IBus.PanelService {
     private string? m_wayland_object_path;
     public signal void realize_surface(void *surface);
     public signal void use_system_keymap(bool use_sys_keymap);
+    public signal void keyboard_grab(bool grab);
 #endif
 
     public Panel(IBus.Bus bus,
@@ -261,6 +262,12 @@ class Panel : IBus.PanelService {
             (key) => {
                 set_use_system_keyboard_layout();
         });
+
+#if USE_GDK_WAYLAND
+        m_settings_general.changed["wayland-keyboard-grab"].connect((key) => {
+            set_keyboard_grab();
+        });
+#endif
 
         m_settings_general.changed["embed-preedit-text"].connect((key) => {
             set_embed_preedit_text();
@@ -750,6 +757,12 @@ class Panel : IBus.PanelService {
 #endif
     }
 
+#if USE_GDK_WAYLAND
+    private void set_keyboard_grab() {
+        keyboard_grab(m_settings_general.get_boolean("wayland-keyboard-grab"));
+    }
+#endif
+
     private void set_embed_preedit_text() {
         Variant variant =
                     m_settings_general.get_value("embed-preedit-text");
@@ -1092,6 +1105,9 @@ class Panel : IBus.PanelService {
         // Update m_use_system_keyboard_layout before update_engines()
         // is called.
         set_use_system_keyboard_layout();
+#if USE_GDK_WAYLAND
+        set_keyboard_grab();
+#endif
         set_use_global_engine();
         set_use_xmodmap();
         m_use_engine_lang = m_settings_panel.get_boolean(

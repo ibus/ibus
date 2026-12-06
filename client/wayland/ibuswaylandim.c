@@ -77,7 +77,8 @@ enum {
     PROP_DISPLAY,
     PROP_LOG,
     PROP_VERBOSE,
-    PROP_USE_SYS_KEYMAP
+    PROP_USE_SYS_KEYMAP,
+    PROP_KEYBOARD_GRAB
 };
 
 enum {
@@ -169,6 +170,7 @@ struct _IBusWaylandIMPrivate
     FILE *log;
     gboolean verbose;
     gboolean use_sys_keymap;
+    gboolean keyboard_grab;
     struct wl_display *display;
     IMProtocolVersion version;
 
@@ -692,7 +694,7 @@ ibus_wayland_im_keycode (IBusWaylandIM *wlim,
          * returns "Cannot send a keypress before defining a keymap"
          * if `has_compositor_keymap` is %FALSE.
          */
-        if (!priv->seat)
+        if (!priv->seat || !priv->seat->virtual_keyboard)
             break;
         if (priv->seat->has_compositor_keymap) {
             zwp_virtual_keyboard_v1_key (priv->seat->virtual_keyboard,
@@ -789,6 +791,11 @@ ibus_wayland_im_forward_key_event (IBusWaylandIM *wlim,
                                             modifiers);
         break;
     case INPUT_METHOD_V2:
+        /* Without the keyboard grab there is no virtual keyboard to send
+         * the key through.
+         */
+        if (!priv->seat || !priv->seat->virtual_keyboard)
+            break;
         if (!keycode && keyval) {
             active_key = NULL;
             if (priv->key_user.state) {
@@ -2906,6 +2913,12 @@ input_method_activate (void                               *data,
                                   wlim);
         break;
     case INPUT_METHOD_V2:
+        /* Without the grab, key events go from the compositor to the
+         * application directly and IBus only sends the engine's text,
+         * preedit and surrounding text.
+         */
+        if (!priv->keyboard_grab)
+            break;
         priv->seat->virtual_keyboard =
                 zwp_virtual_keyboard_manager_v1_create_virtual_keyboard (
                         _virtual_keyboard_manager, priv->seat->seat);
@@ -3495,6 +3508,22 @@ ibus_wayland_im_class_init (IBusWaylandIMClass *class)
                         FALSE,
                         G_PARAM_READWRITE));
 
+    /**
+     * IBusWaylandIM:keyboard-grab:
+     *
+     * Grab the keyboard with input-method-v2.
+     * %TRUE if key events are routed through IBus engines, otherwise %FALSE
+     * and key events reach applications directly. Takes effect when the
+     * next text field is focused.
+     */
+    g_object_class_install_property (gobject_class,
+                    PROP_KEYBOARD_GRAB,
+                    g_param_spec_boolean ("keyboard-grab",
+                        "keyboard grab",
+                        "Grab the keyboard",
+                        TRUE,
+                        G_PARAM_READWRITE));
+
     /* install signals */
     /* this module can call ibus_input_context_focus_in() and the focus-in
      * signal can reach the IBus panel and this also can call
@@ -3664,6 +3693,8 @@ ibus_wayland_im_constructor (GType                  type,
 static void
 ibus_wayland_im_init (IBusWaylandIM *wlim)
 {
+    IBusWaylandIMPrivate *priv = ibus_wayland_im_get_instance_private (wlim);
+    priv->keyboard_grab = TRUE;
 }
 
 
@@ -3780,6 +3811,9 @@ ibus_wayland_im_set_property (IBusWaylandIM *wlim,
     case PROP_USE_SYS_KEYMAP:
         priv->use_sys_keymap = g_value_get_boolean (value);
         break;
+    case PROP_KEYBOARD_GRAB:
+        priv->keyboard_grab = g_value_get_boolean (value);
+        break;
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID (wlim, prop_id, pspec);
     }
@@ -3811,6 +3845,9 @@ ibus_wayland_im_get_property (IBusWaylandIM *wlim,
         break;
     case PROP_USE_SYS_KEYMAP:
         g_value_set_boolean (value, priv->use_sys_keymap);
+        break;
+    case PROP_KEYBOARD_GRAB:
+        g_value_set_boolean (value, priv->keyboard_grab);
         break;
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID (wlim, prop_id, pspec);

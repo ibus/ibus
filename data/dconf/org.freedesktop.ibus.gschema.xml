@@ -90,6 +90,11 @@
       <summary>Use system keyboard layout</summary>
       <description>Use system keyboard (XKB) layout</description>
     </key>
+    <key name="wayland-keyboard-grab" type="b">
+      <default>true</default>
+      <summary>Grab the keyboard on Wayland</summary>
+      <description>Route key events through the input method engine with the Wayland input-method-v2 keyboard grab. Disable it when engines only insert text without processing keys, such as dictation, so key events reach applications directly. Takes effect when the next text field is focused.</description>
+    </key>
     <key name="embed-preedit-text" type="b">
       <default>true</default>
       <summary>Embed Preedit Text</summary>

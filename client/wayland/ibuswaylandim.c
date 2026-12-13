@@ -142,6 +142,7 @@ struct _IBusWaylandSeat
     gboolean pending_activate;
     gboolean pending_deactivate;
     gboolean has_compositor_keymap;
+    gboolean preedit_visible;
 };
 
 typedef struct _IBusXkbKeymap
@@ -192,7 +193,6 @@ struct _IBusWaylandIMPrivate
     guint preedit_mode;
     IBusModifierType modifiers;
     gboolean is_virtual_latch_state;
-    gboolean hiding_preedit_text;
     IBusInputHints ibus_hints;
     IBusInputPurpose ibus_purpose;
 
@@ -542,6 +542,18 @@ ibus_wayland_im_reset_modifiers (IBusWaylandIM *wlim)
 }
 
 
+/* Each v2 commit replaces the previous preedit, including commits that
+ * only insert or delete text. The cached IBus text can outlive its display.
+ */
+static void
+commit_v2 (IBusWaylandIMPrivate *priv,
+           gboolean              with_preedit)
+{
+    zwp_input_method_v2_commit (priv->seat->input_method_v2, priv->im_serial);
+    priv->seat->preedit_visible = with_preedit;
+}
+
+
 static void
 ibus_wayland_im_commit_text (IBusWaylandIM *wlim,
                              const char    *str)
@@ -559,8 +571,7 @@ ibus_wayland_im_commit_text (IBusWaylandIM *wlim,
         if (!priv->seat)
             break;
         zwp_input_method_v2_commit_string (priv->seat->input_method_v2, str);
-        zwp_input_method_v2_commit (priv->seat->input_method_v2,
-                                    priv->im_serial);
+        commit_v2 (priv, FALSE);
         break;
     default:
         g_assert_not_reached ();
@@ -1363,6 +1374,17 @@ ibus_wayland_im_update_preedit_style (IBusWaylandIM *wlim)
 
 
 static void
+clear_preedit_v2 (IBusWaylandIMPrivate *priv)
+{
+    /* An explicit empty string can start a composition in GTK and replace
+     * the selection. A bare commit ends the preedit in text-input-v3.
+     */
+    if (priv->seat && priv->seat->preedit_visible)
+        commit_v2 (priv, FALSE);
+}
+
+
+static void
 _context_show_preedit_text_cb (IBusInputContext *context,
                                IBusWaylandIM    *wlim)
 {
@@ -1371,6 +1393,13 @@ _context_show_preedit_text_cb (IBusInputContext *context,
     const char *commit = "";
     g_return_if_fail (IBUS_IS_WAYLAND_IM (wlim));
     priv = ibus_wayland_im_get_instance_private (wlim);
+    if (!priv->preedit_text)
+        return;
+    if (priv->version == INPUT_METHOD_V2 && !priv->preedit_text->text[0]) {
+        clear_preedit_v2 (priv);
+        return;
+    }
+
     /* CURSOR is byte offset.  */
     cursor =
         g_utf8_offset_to_pointer (priv->preedit_text->text,
@@ -1397,9 +1426,7 @@ _context_show_preedit_text_cb (IBusInputContext *context,
                 priv->preedit_text->text,
                 cursor,
                 cursor);
-        zwp_input_method_v2_commit (priv->seat->input_method_v2,
-                                    priv->im_serial);
-        priv->hiding_preedit_text = FALSE;
+        commit_v2 (priv, TRUE);
         break;
     default:
         g_assert_not_reached ();
@@ -1422,13 +1449,7 @@ _context_hide_preedit_text_cb (IBusInputContext *context,
                                                     "");
         break;
     case INPUT_METHOD_V2:
-        if (!priv->seat)
-            break;
-        zwp_input_method_v2_set_preedit_string  (priv->seat->input_method_v2,
-                                                 "", 0, 0);
-        zwp_input_method_v2_commit (priv->seat->input_method_v2,
-                                    priv->im_serial);
-        priv->hiding_preedit_text = TRUE;
+        clear_preedit_v2 (priv);
         break;
     default:
         g_assert_not_reached ();
@@ -1508,8 +1529,7 @@ _context_delete_surrounding_text_cb (IBusInputContext *context,
                 priv->seat->input_method_v2,
                 before_length,
                 after_length);
-        zwp_input_method_v2_commit (priv->seat->input_method_v2,
-                                    priv->im_serial);
+        commit_v2 (priv, FALSE);
         break;
     default:
         g_assert_not_reached ();
@@ -3011,6 +3031,7 @@ input_method_deactivate (void                               *data,
         }
         break;
     case INPUT_METHOD_V2:
+        priv->seat->preedit_visible = FALSE;
         if (priv->seat->keyboard_v2) {
             g_clear_pointer (&priv->seat->keyboard_v2,
                              zwp_input_method_keyboard_grab_v2_release);
@@ -3204,21 +3225,9 @@ input_method_done_v2 (void                       *data,
     priv->im_serial++;
     input_method.u.input_method_v2 = input_method_v2;
 
-    /* Ghostty requires to receive the 'im_preedit_end' signal with
-     * zwp_input_method_v2_set_preedit_string() to recover the 'im_commit'
-     * signal but GtkIMContextWayland::text_input_preedit_apply() can emit
-     * the 'preedit-end' signal in case that
-     * GtkIMContextWayland->current_preedit.text is %NULL and it happens
-     * if zwp_text_input_v3_listener.done is emitted.
-     * To make sure zwp_text_input_v3_listener.done,
-     * zwp_input_method_v2_commit() is called after the im_serial is bumped.
-     */
-    if (priv->hiding_preedit_text &&
-        !priv->seat->pending_activate &&
-        priv->seat->active) {
-        zwp_input_method_v2_commit (priv->seat->input_method_v2,
-                                    priv->im_serial);
-        priv->hiding_preedit_text = FALSE;
+    if (priv->seat->pending_activate) {
+        g_clear_object (&priv->preedit_text);
+        priv->seat->preedit_visible = FALSE;
     }
 
     if (priv->seat->pending_activate && !priv->seat->active) {

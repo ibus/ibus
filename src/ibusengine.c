@@ -2131,11 +2131,77 @@ ibus_engine_forward_key_event (IBusEngine      *engine,
 }
 
 
-void ibus_engine_delete_surrounding_text (IBusEngine      *engine,
-                                          gint             offset_from_cursor,
-                                          guint            nchars)
+/* Rf. gtk/gtk/gtktext.c:buffer_deleted_text_after() */
+#define POSITION_AFTER_DELETE(current_pos, deleting_pos, end_pos)              \
+    if ((current_pos) > (deleting_pos))                                        \
+        (current_pos) -= MIN ((current_pos), (end_pos)) - (deleting_pos);
+
+
+static gboolean
+_ibus_engine_delete_text (IBusEngine *engine,
+                          glong       long_position,
+                          guint       n_chars,
+                          IBusText   *surrounding_text)
 {
     IBusEnginePrivate *priv;
+    guint position, length, end_pos;
+    gchar *current_text;
+    gchar *new_text;
+    IBusAttrList *attrs;
+    IBusAttribute *attr;
+    guint i = 0;
+
+    g_assert (IBUS_IS_ENGINE (engine));
+    g_assert (IBUS_IS_TEXT (surrounding_text));
+
+    g_return_val_if_fail (long_position >= 0 && long_position < G_MAXUINT,
+                          FALSE);
+
+    priv = IBUS_ENGINE_GET_PRIVATE (engine);
+    position = (guint)long_position;
+    length = ibus_text_get_length (surrounding_text);
+
+    /* Rf. gtk/gtk/gtkentrybuffer.c:gtk_entry_buffer_delete_text() and
+     * gtk_entry_buffer_normal_delete_text()
+     */
+    if (G_UNLIKELY (n_chars) == G_MAXUINT)
+        n_chars = length;
+    g_return_val_if_fail (position <= length, FALSE);
+    g_return_val_if_fail (position + n_chars <= length, FALSE);
+
+    if (n_chars == 0)
+        return TRUE;
+
+    current_text = g_utf8_offset_to_pointer (surrounding_text->text, position);
+    new_text = g_utf8_offset_to_pointer (surrounding_text->text,
+                                         position + n_chars);
+    memmove (current_text,
+             new_text,
+             current_text - new_text + strlen (current_text) + 1);
+
+    end_pos = position + n_chars;
+
+    POSITION_AFTER_DELETE (priv->surrounding_cursor_pos, position, end_pos);
+    POSITION_AFTER_DELETE (priv->selection_anchor_pos, position, end_pos);
+
+    attrs = ibus_text_get_attributes (priv->surrounding_text);
+    while ((attr = ibus_attr_list_get (attrs, i++))) {
+         POSITION_AFTER_DELETE (attr->start_index, position, end_pos);
+         POSITION_AFTER_DELETE (attr->end_index, position, end_pos);
+    }
+
+    return TRUE;
+}
+#undef POSITION_AFTER_DELETE
+
+
+void
+ibus_engine_delete_surrounding_text (IBusEngine *engine,
+                                     gint        offset_from_cursor,
+                                     guint       n_chars)
+{
+    IBusEnginePrivate *priv;
+    gboolean failed = FALSE;
 
     g_return_if_fail (IBUS_IS_ENGINE (engine));
 
@@ -2144,39 +2210,32 @@ void ibus_engine_delete_surrounding_text (IBusEngine      *engine,
     /* Update surrounding-text cache.  This is necessary since some
        engines call ibus_engine_get_surrounding_text() immediately
        after ibus_engine_delete_surrounding_text(). */
-    if (priv->surrounding_text) {
-        IBusText *text;
-        glong cursor_pos, len;
+    if (IBUS_IS_TEXT (priv->surrounding_text)) {
+        glong long_position =
+                (glong)priv->surrounding_cursor_pos + offset_from_cursor;
 
-        cursor_pos = priv->surrounding_cursor_pos + offset_from_cursor;
-        len = ibus_text_get_length (priv->surrounding_text);
-        if (cursor_pos >= 0 && len - cursor_pos >= nchars) {
-            gunichar *ucs;
-
-            ucs = g_utf8_to_ucs4_fast (priv->surrounding_text->text,
-                                       -1,
-                                       NULL);
-            memmove (&ucs[cursor_pos],
-                     &ucs[cursor_pos + nchars],
-                     sizeof(gunichar) * (len - cursor_pos - nchars));
-            ucs[len - nchars] = 0;
-            text = ibus_text_new_from_ucs4 (ucs);
-            g_free (ucs);
-            priv->surrounding_cursor_pos = cursor_pos;
-        } else {
-            text = text_empty;
-            priv->surrounding_cursor_pos = 0;
+        if (!_ibus_engine_delete_text (engine,
+                                       long_position,
+                                       n_chars,
+                                       priv->surrounding_text)) {
+            failed = TRUE;
         }
-
-        g_object_unref (priv->surrounding_text);
-        priv->surrounding_text = g_object_ref_sink (text);
+    } else {
+        failed = TRUE;
+    }
+    if (G_UNLIKELY (failed)) {
+        if (IBUS_IS_TEXT (priv->surrounding_text))
+            g_object_unref (priv->surrounding_text);
+        priv->surrounding_text = g_object_ref_sink (text_empty);
+        priv->surrounding_cursor_pos = 0;
+        priv->selection_anchor_pos = 0;
     }
 
     ibus_engine_emit_signal (engine,
                              "DeleteSurroundingText",
                              g_variant_new ("(iu)",
                                             offset_from_cursor,
-                                            nchars));
+                                            n_chars));
 }
 
 

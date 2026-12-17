@@ -1530,12 +1530,15 @@ ibus_im_context_set_client_window (GtkIMContext *context,
 
     ibusimcontext = IBUS_IM_CONTEXT (context);
 
+    if (ibusimcontext->client_window == client)
+        return;
+
     if (ibusimcontext->client_window) {
 #if !GTK_CHECK_VERSION (3, 98, 4)
         if (ibusimcontext->use_button_press_event && _use_sync_mode == 0)
             _connect_button_press_event (ibusimcontext, FALSE);
 #endif
-        g_clear_object (&ibusimcontext->client_window);
+        g_clear_weak_pointer (&ibusimcontext->client_window);
     }
     if (ibusimcontext->rgba)
         g_clear_object (&ibusimcontext->rgba);
@@ -1549,7 +1552,9 @@ ibus_im_context_set_client_window (GtkIMContext *context,
         GtkStyle        *style_context;
 #endif
         char *envvar = g_strdup (g_getenv ("GTK_IM_MODULE"));
-        ibusimcontext->client_window = g_object_ref (client);
+        ibusimcontext->client_window = client;
+        g_object_add_weak_pointer (G_OBJECT (ibusimcontext->client_window),
+                                   (gpointer *)&ibusimcontext->client_window);
 #if !GTK_CHECK_VERSION (3, 98, 4)
         if (!ibusimcontext->use_button_press_event && _use_sync_mode == 0)
             _connect_button_press_event (ibusimcontext, TRUE);

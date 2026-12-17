@@ -56,7 +56,7 @@ m4_define([ibus_binary_version],
           [ibus_major_version.ibus_abi_current_minus_age.ibus_abi_age.ibus_abi_revision])
 
 # Required versions of other packages.
-m4_define([glib_required_version], [2.46.0])
+m4_define([glib_required_version], [2.56.0])
 m4_define([gtk3_required_version], [3.12.0])
 
 # VALA_TARGET_GLIB_VERSION is used by valac --ccode --target-glib .

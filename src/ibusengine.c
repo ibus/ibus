@@ -2,8 +2,8 @@
 /* vim:set et sts=4: */
 /* ibus - The Input Bus
  * Copyright (C) 2008-2013 Peng Huang <shawn.p.huang@gmail.com>
- * Copyright (C) 2018-2025 Takao Fujiwara <takao.fujiwara1@gmail.com>
- * Copyright (C) 2008-2025 Red Hat, Inc.
+ * Copyright (C) 2018-2026 Takao Fujiwara <takao.fujiwara1@gmail.com>
+ * Copyright (C) 2008-2026 Red Hat, Inc.
  *
  * SPDX-License-Identifier: LGPL-2.1-or-later
  *
@@ -1357,7 +1357,7 @@ ibus_engine_service_method_call (IBusService           *service,
         }
         priv->enable_extension = ibus_extension_event_is_enabled (event);
         /* IBusEngineSimple no longer calls to hide the preedit with the zero
-         * lenght and this sends the null preedit here when the emojier
+         * length and this sends the null preedit here when the emojier
          * commits or escapes the emoji preedit text.
          * TODO: Do we need a signal for the parent engines to inform this
          * information because some engines don't wish to hide their preedit
@@ -2131,52 +2131,120 @@ ibus_engine_forward_key_event (IBusEngine      *engine,
 }
 
 
-void ibus_engine_delete_surrounding_text (IBusEngine      *engine,
-                                          gint             offset_from_cursor,
-                                          guint            nchars)
+/* Rf. gtk/gtk/gtktext.c:buffer_deleted_text_after() */
+#define POSITION_AFTER_DELETE(current_pos, deleting_pos, end_pos)              \
+    if ((current_pos) > (deleting_pos))                                        \
+        (current_pos) -= MIN ((current_pos), (end_pos)) - (deleting_pos);
+
+
+static gboolean
+_ibus_engine_delete_text (IBusEngine *engine,
+                          glong       long_position,
+                          guint       n_chars)
 {
     IBusEnginePrivate *priv;
+    IBusText *surrounding_text;
+    guint position, length, end_pos;
+    gchar *current_text;
+    gchar *new_text;
+    IBusAttrList *attrs;
+    IBusAttribute *attr;
+    guint i = 0;
+
+    g_assert (IBUS_IS_ENGINE (engine));
+
+    g_return_val_if_fail (long_position >= 0 && long_position < G_MAXUINT,
+                          FALSE);
+
+    priv = IBUS_ENGINE_GET_PRIVATE (engine);
+    surrounding_text = priv->surrounding_text;
+    g_assert (IBUS_IS_TEXT (surrounding_text));
+
+    position = (guint)long_position;
+    length = ibus_text_get_length (surrounding_text);
+
+    /* Rf. gtk/gtk/gtkentrybuffer.c:gtk_entry_buffer_delete_text() and
+     * gtk_entry_buffer_normal_delete_text()
+     */
+    g_return_val_if_fail (position <= length, FALSE);
+    if (G_UNLIKELY (n_chars == G_MAXUINT))
+        n_chars = length - position;
+    if (n_chars == 0)
+        return TRUE;
+
+    /* `length` can never reach G_MAXUINT: it is the character count of the
+     * string delivered by the SetSurroundingText D-Bus method, whose message
+     * size is capped at 128MB, so no explicit check is needed here.
+     * Also the max range of length is not used in this function below.
+     */
+    /* `position + n_chars` can be larger than G_MAXUINT so divided by 2. */
+    g_return_val_if_fail (position / 2.0 + n_chars / 2.0 <= length / 2.0,
+                          FALSE);
+
+    current_text = g_utf8_offset_to_pointer (surrounding_text->text, position);
+    new_text = g_utf8_offset_to_pointer (surrounding_text->text,
+                                         position + n_chars);
+    memmove (current_text,
+             new_text,
+             current_text - new_text + strlen (current_text) + 1);
+
+    end_pos = position + n_chars;
+
+    POSITION_AFTER_DELETE (priv->surrounding_cursor_pos, position, end_pos);
+    POSITION_AFTER_DELETE (priv->selection_anchor_pos, position, end_pos);
+
+    attrs = ibus_text_get_attributes (surrounding_text);
+    while (attrs && (attr = ibus_attr_list_get (attrs, i++))) {
+        POSITION_AFTER_DELETE (attr->start_index, position, end_pos);
+        POSITION_AFTER_DELETE (attr->end_index, position, end_pos);
+    }
+
+    return TRUE;
+}
+#undef POSITION_AFTER_DELETE
+
+
+void
+ibus_engine_delete_surrounding_text (IBusEngine *engine,
+                                     gint        offset_from_cursor,
+                                     guint       n_chars)
+{
+    IBusEnginePrivate *priv;
+    gboolean failed = FALSE;
 
     g_return_if_fail (IBUS_IS_ENGINE (engine));
 
     priv = IBUS_ENGINE_GET_PRIVATE (engine);
 
     /* Update surrounding-text cache.  This is necessary since some
-       engines call ibus_engine_get_surrounding_text() immediately
-       after ibus_engine_delete_surrounding_text(). */
-    if (priv->surrounding_text) {
-        IBusText *text;
-        glong cursor_pos, len;
+     * engines call ibus_engine_get_surrounding_text() immediately
+     * after ibus_engine_delete_surrounding_text().
+     */
+    if (IBUS_IS_TEXT (priv->surrounding_text)) {
+        glong long_position =
+                (glong)priv->surrounding_cursor_pos + offset_from_cursor;
 
-        cursor_pos = priv->surrounding_cursor_pos + offset_from_cursor;
-        len = ibus_text_get_length (priv->surrounding_text);
-        if (cursor_pos >= 0 && len - cursor_pos >= nchars) {
-            gunichar *ucs;
-
-            ucs = g_utf8_to_ucs4_fast (priv->surrounding_text->text,
-                                       -1,
-                                       NULL);
-            memmove (&ucs[cursor_pos],
-                     &ucs[cursor_pos + nchars],
-                     sizeof(gunichar) * (len - cursor_pos - nchars));
-            ucs[len - nchars] = 0;
-            text = ibus_text_new_from_ucs4 (ucs);
-            g_free (ucs);
-            priv->surrounding_cursor_pos = cursor_pos;
-        } else {
-            text = text_empty;
-            priv->surrounding_cursor_pos = 0;
-        }
-
-        g_object_unref (priv->surrounding_text);
-        priv->surrounding_text = g_object_ref_sink (text);
+        if (!_ibus_engine_delete_text (engine, long_position, n_chars))
+            failed = TRUE;
+    } else {
+        failed = TRUE;
+    }
+    if (G_UNLIKELY (failed)) {
+        if (IBUS_IS_TEXT (priv->surrounding_text))
+            g_object_unref (priv->surrounding_text);
+        priv->surrounding_text = g_object_ref_sink (text_empty);
+        priv->surrounding_cursor_pos = 0;
+        priv->selection_anchor_pos = 0;
     }
 
+    /* The "DeleteSurroundingText" D-Bus signal should be emitted whether
+     * the "SetSurroundingText" D-Bus method reached at this engine or not.
+     */
     ibus_engine_emit_signal (engine,
                              "DeleteSurroundingText",
                              g_variant_new ("(iu)",
                                             offset_from_cursor,
-                                            nchars));
+                                            n_chars));
 }
 
 

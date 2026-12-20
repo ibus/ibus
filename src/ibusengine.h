@@ -2,8 +2,8 @@
 /* vim:set et sts=4: */
 /* ibus - The Input Bus
  * Copyright (C) 2008-2013 Peng Huang <shawn.p.huang@gmail.com>
- * Copyright (C) 2012-2025 Takao Fujiwara <takao.fujiwara1@gmail.com>
- * Copyright (C) 2008-2025 Red Hat, Inc.
+ * Copyright (C) 2012-2026 Takao Fujiwara <takao.fujiwara1@gmail.com>
+ * Copyright (C) 2008-2026 Red Hat, Inc.
  *
  * SPDX-License-Identifier: LGPL-2.1-or-later
  *
@@ -435,14 +435,15 @@ void         ibus_engine_update_property(IBusEngine         *engine,
 /**
  * ibus_engine_delete_surrounding_text:
  * @engine: An IBusEngine.
- * @offset: The offset of the first char.
- * @nchars: Number of chars to be deleted.
+ * @offset: The offset of the first char from the current cursor position.
+ * @n_chars: Number of chars to be deleted.
  *
- * Delete surrounding text.
+ * Delete surrounding text. If you set (guint)-1 for @n_chars, the characters
+ * after the position of @offset will be deleted.
  */
 void ibus_engine_delete_surrounding_text(IBusEngine         *engine,
                                          gint                offset,
-                                         guint               nchars);
+                                         guint               n_chars);
 
 /**
  * ibus_engine_get_surrounding_text:
@@ -457,6 +458,9 @@ void ibus_engine_delete_surrounding_text(IBusEngine         *engine,
  * utilize surrounding-text.  In that case, it must be called in
  * #IBusEngine::enable handler, with both @text and @cursor set to
  * %NULL.
+ * It always gets the previous surrounding text and the latest one
+ * can be caught by the "set-surrounding-text" signal when you call
+ * this API.
  *
  * See also: #IBusEngine::set-surrounding-text
  */

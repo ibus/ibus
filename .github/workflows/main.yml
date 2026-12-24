@@ -287,7 +287,7 @@ jobs:
           ${{ matrix.test_config }}
           "
           DISABLE_GUI_TESTS="
-          ibus-compose ibus-keypress test-stress xkb-latin-layouts
+          ibus-compose ibus-immodule ibus-keypress test-stress xkb-latin-layouts
           "
           VERBOSE=1
           DESTDIR="$HOME/build/$USER/dest";

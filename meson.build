@@ -304,17 +304,18 @@ if get_option('appindicator')
   # Typelib files so I cannot use dependency() but use declare_dependency().
   dependency('dbusmenu-glib-0.4', method: 'pkg-config')
   dependency('dbusmenu-gtk3-0.4', method: 'pkg-config')
+  pkg_config = find_program('pkg-config')
   dbusmenu_glib_dep = declare_dependency(
-    compile_args: run_command('pkg-config', '--cflags', 'dbusmenu-glib-0.4',
+    compile_args: run_command(pkg_config, '--cflags', 'dbusmenu-glib-0.4',
                               check: true).stdout().strip().split(),
-    link_args: run_command('pkg-config', '--libs', 'dbusmenu-glib-0.4',
+    link_args: run_command(pkg_config, '--libs', 'dbusmenu-glib-0.4',
                            check: true).stdout().strip().split(),
     variables: { 'vala': '--pkg Dbusmenu-0.4' },
   )
   dbusmenu_gtk3_dep = declare_dependency(
-    compile_args: run_command('pkg-config', '--cflags', 'dbusmenu-gtk3-0.4',
+    compile_args: run_command(pkg_config, '--cflags', 'dbusmenu-gtk3-0.4',
                               check: true).stdout().strip().split(),
-    link_args: run_command('pkg-config', '--libs', 'dbusmenu-gtk3-0.4',
+    link_args: run_command(pkg_config, '--libs', 'dbusmenu-gtk3-0.4',
                            check: true).stdout().strip().split(),
     variables: { 'vala': '--pkg DbusmenuGtk3-0.4' },
   )

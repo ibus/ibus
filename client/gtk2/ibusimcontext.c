@@ -107,6 +107,7 @@ struct _IBusIMContext {
     double           y;
 #else
     gboolean         use_button_press_event;
+    GtkWidget       *button_widget;
 #endif
 };
 
@@ -1485,34 +1486,54 @@ ibus_im_context_button_press_event_cb (GtkWidget      *widget,
     return FALSE;
 }
 
+
 static void
 _connect_button_press_event (IBusIMContext *ibusimcontext,
                              gboolean       do_connect)
 {
-    GtkWidget *widget = NULL;
+    if (do_connect) {
+        GtkWidget *widget = NULL;
 
-    g_assert (ibusimcontext->client_window);
-    gdk_window_get_user_data (ibusimcontext->client_window,
-                              (gpointer *)&widget);
-    /* firefox needs GtkWidget instead of GtkWindow */
-    if (GTK_IS_WIDGET (widget)) {
-        if (do_connect) {
+        g_assert (ibusimcontext->client_window);
+        gdk_window_get_user_data (ibusimcontext->client_window,
+                                  (gpointer *)&widget);
+        /* firefox needs GtkWidget instead of GtkWindow */
+        if (GTK_IS_WIDGET (widget)) {
             g_signal_connect (
                     widget,
                     "button-press-event",
                     G_CALLBACK (ibus_im_context_button_press_event_cb),
                     ibusimcontext);
             ibusimcontext->use_button_press_event = TRUE;
-        } else {
+            ibusimcontext->button_widget = widget;
+            g_object_add_weak_pointer (
+                    G_OBJECT (ibusimcontext->button_widget),
+                    (gpointer *)&ibusimcontext->button_widget);
+        }
+    } else {
+        /* gdk_window_get_user_data() can return a NULL widget and use
+         * ibusimcontext->button_widget .
+         */
+        if (ibusimcontext->button_widget) {
             g_signal_handlers_disconnect_by_func (
-                    widget,
+                    ibusimcontext->button_widget,
                     G_CALLBACK (ibus_im_context_button_press_event_cb),
                     ibusimcontext);
-            ibusimcontext->use_button_press_event = FALSE;
+            g_clear_weak_pointer (&ibusimcontext->button_widget);
         }
+        ibusimcontext->use_button_press_event = FALSE;
     }
 }
+
+
+static void
+_client_window_destroyed_notify (gpointer data,
+                                 GObject *where_the_object_was)
+{
+    _connect_button_press_event (IBUS_IM_CONTEXT (data), FALSE);
+}
 #endif
+
 
 #if GTK_CHECK_VERSION (3, 98, 4)
 static void
@@ -1530,12 +1551,52 @@ ibus_im_context_set_client_window (GtkIMContext *context,
 
     ibusimcontext = IBUS_IM_CONTEXT (context);
 
+    /* Use g_object_add_weak_pointer() for ibusimcontext->client_window
+     * instead of g_object_ref() because ibus_im_context_set_client_window()
+     * is now called during the constructor of the text widgets in GTK 4.24
+     * and g_object_unref() does not call the destruction due to the
+     * ref_count 2.
+     * So the purpose of g_object_add_weak_pointer() is to refer
+     * ibusimcontext->client_window .
+     * The purpose of g_object_weak_ref() is to disconnect the
+     * "button-press-event" signal before
+     * ibus_im_context_set_client_window(im, NULL) is called.
+     *
+     * Some applications like firefox did(do?) not call
+     * ibus_im_context_set_client_window() but
+     * ibus_im_context_filter_keypress() can set event->window to
+     * ibusimcontext->client_window in GTK3 (commit:a25970bc).
+     * After g_object_add_weak_pointer() is called,
+     * g_nullify_pointer() will set NULL to ibusimcontext->client_window
+     * with GWeakNotify.
+     * In this case, the applications never call
+     * gtk_im_context_set_client_window(context, NULL) so
+     * the "button-press-event" signal is not disconnected.
+     * But ibus_im_context_finalize() will call
+     * ibus_im_context_set_client_window(context, NULL) and it should
+     * free ibusimcontext->rgba and ibusimcontext->text_view so
+     * the case of `client == NULL` should not return early.
+     *
+     * Also ibus_im_context_filter_keypress() can set another
+     * event->window to ibusimcontext->client_window while the previous
+     * event->window was destroyed.
+     * In this case, ibusimcontext->client_window == NULL but
+     * client != NULL and _client_window_destroyed_notify() should disconnect
+     * "button-press-event" signal.
+     */
+    if (client && ibusimcontext->client_window == client)
+        return;
+
     if (ibusimcontext->client_window) {
 #if !GTK_CHECK_VERSION (3, 98, 4)
-        if (ibusimcontext->use_button_press_event && _use_sync_mode == 0)
+        if (ibusimcontext->use_button_press_event && _use_sync_mode == 0) {
             _connect_button_press_event (ibusimcontext, FALSE);
+            g_object_weak_unref (G_OBJECT (ibusimcontext->client_window),
+                                 _client_window_destroyed_notify,
+                                 ibusimcontext);
+        }
 #endif
-        g_clear_object (&ibusimcontext->client_window);
+        g_clear_weak_pointer (&ibusimcontext->client_window);
     }
     if (ibusimcontext->rgba)
         g_clear_object (&ibusimcontext->rgba);
@@ -1549,10 +1610,18 @@ ibus_im_context_set_client_window (GtkIMContext *context,
         GtkStyle        *style_context;
 #endif
         char *envvar = g_strdup (g_getenv ("GTK_IM_MODULE"));
-        ibusimcontext->client_window = g_object_ref (client);
+        ibusimcontext->client_window = client;
+        g_object_add_weak_pointer (G_OBJECT (ibusimcontext->client_window),
+                                   (gpointer *)&ibusimcontext->client_window);
 #if !GTK_CHECK_VERSION (3, 98, 4)
-        if (!ibusimcontext->use_button_press_event && _use_sync_mode == 0)
+        if (!ibusimcontext->use_button_press_event && _use_sync_mode == 0) {
             _connect_button_press_event (ibusimcontext, TRUE);
+            if (ibusimcontext->use_button_press_event) {
+                g_object_weak_ref (G_OBJECT (ibusimcontext->client_window),
+                                   _client_window_destroyed_notify,
+                                   ibusimcontext);
+            }
+        }
 #endif
         /* gtk_text_view_init() calls gtk_im_context_set_client_widget()
          * in GTK 4.23.
@@ -2188,6 +2257,11 @@ _ibus_context_update_preedit_text_cb (IBusInputContext  *ibuscontext,
         _use_sync_mode == 0) {
         if (ibusimcontext->client_window) {
             _connect_button_press_event (ibusimcontext, TRUE);
+            if (ibusimcontext->use_button_press_event) {
+                g_object_weak_ref (G_OBJECT (ibusimcontext->client_window),
+                                   _client_window_destroyed_notify,
+                                   ibusimcontext);
+            }
         }
     }
 #endif

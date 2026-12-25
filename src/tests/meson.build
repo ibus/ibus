@@ -32,6 +32,12 @@ endif
 
 if enable_gtk4 or enable_gtk3
   ibus_tests += {
+    'name': 'ibus-immodule',
+    'extra_deps': [ gtk_dep ],
+    'dependencies': [ 'display' ],
+  }
+
+  ibus_tests += {
     'name': 'ibus-compose',
     'extra_deps': [ gtk_dep ],
     'test-install-source': 'ibus-compose-locales.in' ,

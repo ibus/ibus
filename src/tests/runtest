@@ -33,6 +33,7 @@ ibus-configservice
 ibus-factory
 ibus-inputcontext
 ibus-inputcontext-create
+ibus-immodule
 ibus-engine-switch
 ibus-compose
 ibus-keypress

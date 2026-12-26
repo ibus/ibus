@@ -354,6 +354,191 @@ test_global_engine_superseded (void)
     g_object_unref (context);
 }
 
+static void
+register_component (GDBusConnection *connection)
+{
+    IBusComponent *component;
+    GVariant *result;
+    GError *error = NULL;
+
+    component = ibus_component_new ("test.dynamic", "", "", "", "", "", "",
+                                    "");
+    ibus_component_add_engine (
+            component,
+            ibus_engine_desc_new ("test-dynamic", "", "", "", "", "", "",
+                                  "us"));
+    result = g_dbus_connection_call_sync (
+            connection,
+            IBUS_SERVICE_IBUS,
+            IBUS_PATH_IBUS,
+            IBUS_INTERFACE_IBUS,
+            "RegisterComponent",
+            g_variant_new ("(v)",
+                           ibus_serializable_serialize (
+                                   IBUS_SERIALIZABLE (component))),
+            NULL,
+            G_DBUS_CALL_FLAGS_NONE,
+            -1,
+            NULL,
+            &error);
+    g_assert_no_error (error);
+    g_variant_unref (result);
+    g_object_unref (component);
+}
+
+static void
+set_dynamic_global_engine_cb (GObject      *object,
+                              GAsyncResult *res,
+                              gpointer      user_data)
+{
+    GError *error = NULL;
+
+    ibus_bus_set_global_engine_async_finish (bus, res, &error);
+    g_assert_no_error (error);
+    g_main_loop_quit ((GMainLoop *) user_data);
+}
+
+static GDBusConnection *
+new_ibus_connection (void)
+{
+    GDBusConnection *connection;
+    GError *error = NULL;
+
+    connection = g_dbus_connection_new_for_address_sync (
+            ibus_get_address (),
+            G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
+            G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION,
+            NULL,
+            NULL,
+            &error);
+    g_assert_no_error (error);
+    return connection;
+}
+
+typedef struct {
+    GMainLoop   *loop;
+    const gchar *name;
+} ExitData;
+
+static void
+connection_gone_cb (IBusBus     *bus,
+                    const gchar *name,
+                    const gchar *old_owner,
+                    const gchar *new_owner,
+                    gpointer     user_data)
+{
+    ExitData *data = user_data;
+
+    if (g_strcmp0 (name, data->name) == 0 && g_strcmp0 (new_owner, "") == 0)
+        g_main_loop_quit (data->loop);
+}
+
+static gboolean
+exit_timeout_cb (gpointer user_data)
+{
+    g_error ("Connection did not go away in time");
+    return G_SOURCE_REMOVE;
+}
+
+static void
+close_and_wait_for_exit (GDBusConnection *connection)
+{
+    ExitData data;
+    gulong handler_id;
+    guint timeout_id;
+    GError *error = NULL;
+
+    data.loop = g_main_loop_new (NULL, FALSE);
+    data.name = g_dbus_connection_get_unique_name (connection);
+    handler_id = g_signal_connect (bus, "name-owner-changed",
+                                   G_CALLBACK (connection_gone_cb), &data);
+    timeout_id = g_timeout_add_seconds (10, exit_timeout_cb, NULL);
+    g_dbus_connection_close_sync (connection, NULL, &error);
+    g_assert_no_error (error);
+    g_main_loop_run (data.loop);
+    g_source_remove (timeout_id);
+    g_signal_handler_disconnect (bus, handler_id);
+    g_main_loop_unref (data.loop);
+}
+
+static void
+global_engine_restored_cb (IBusBus     *bus,
+                           const gchar *name,
+                           gpointer     user_data)
+{
+    if (g_strcmp0 (name, BEFORE_ENGINE) == 0)
+        g_main_loop_quit ((GMainLoop *) user_data);
+}
+
+static gboolean
+restore_timeout_cb (gpointer user_data)
+{
+    g_error ("Global engine was not restored in time");
+    return G_SOURCE_REMOVE;
+}
+
+static void
+assert_global_engine (const gchar *name)
+{
+    IBusEngineDesc *engine_desc;
+
+    engine_desc = ibus_bus_get_global_engine (bus);
+    g_assert_nonnull (engine_desc);
+    g_assert_cmpstr (ibus_engine_desc_get_name (engine_desc), ==, name);
+    g_object_unref (engine_desc);
+}
+
+static void
+test_global_engine_survives_component_exit (void)
+{
+    GDBusConnection *connection;
+    IBusFactory *factory;
+    GMainLoop *loop;
+    gulong handler_id;
+    guint timeout_id;
+    GError *error = NULL;
+
+    if (!ibus_bus_get_use_global_engine (bus))
+        return;
+
+    ibus_bus_set_watch_dbus_signal (bus, TRUE);
+    ibus_bus_set_global_engine (bus, BEFORE_ENGINE);
+
+    connection = new_ibus_connection ();
+    factory = ibus_factory_new (connection);
+    ibus_factory_add_engine (factory, "test-dynamic", IBUS_TYPE_ENGINE);
+    register_component (connection);
+
+    loop = g_main_loop_new (NULL, FALSE);
+    ibus_bus_set_global_engine_async (bus, "test-dynamic", -1, NULL,
+                                      set_dynamic_global_engine_cb, loop);
+    g_main_loop_run (loop);
+    assert_global_engine ("test-dynamic");
+
+    handler_id = g_signal_connect (bus, "global-engine-changed",
+                                   G_CALLBACK (global_engine_restored_cb),
+                                   loop);
+    timeout_id = g_timeout_add_seconds (10, restore_timeout_cb, NULL);
+    g_dbus_connection_close_sync (connection, NULL, &error);
+    g_assert_no_error (error);
+    g_main_loop_run (loop);
+    g_source_remove (timeout_id);
+    g_signal_handler_disconnect (bus, handler_id);
+    g_main_loop_unref (loop);
+    while (g_main_context_iteration (NULL, FALSE));
+    ibus_object_destroy (IBUS_OBJECT (factory));
+    g_object_unref (connection);
+    assert_global_engine (BEFORE_ENGINE);
+
+    connection = new_ibus_connection ();
+    register_component (connection);
+    close_and_wait_for_exit (connection);
+    g_object_unref (connection);
+    assert_global_engine (BEFORE_ENGINE);
+
+    ibus_bus_set_watch_dbus_signal (bus, FALSE);
+}
+
 gint
 main (gint    argc,
       gchar **argv)
@@ -381,6 +566,8 @@ main (gint    argc,
                      test_context_engine_set_by_focus);
     g_test_add_func ("/ibus/engine-switch/global-engine-superseded",
                      test_global_engine_superseded);
+    g_test_add_func ("/ibus/engine-switch/global-engine-survives-component-exit",
+                     test_global_engine_survives_component_exit);
 
     result = g_test_run ();
     g_object_unref (bus);

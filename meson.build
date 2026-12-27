@@ -1,10 +1,10 @@
 project('ibus',
   'c',
-  version: '1.5.35@0@'.format(run_command(
+  version: '1.5.36@0@'.format(run_command(
       'sh', '-c',
       '. "@0@" 2>/dev/null; test "x$IBUS_RELEASED" = "x1" && echo -n "" || echo -n "@1@"'.format(
           meson.current_source_dir() / 'meson.config',
-          '-rc1'),
+          '-alpha1'),
       check: true).stdout().strip()),
   default_options: [
     'debug=true',

@@ -37,9 +37,9 @@ if enable_wayland
 endif
 
 if enable_introspection
-  libibusimmodule_sources = files([
+  libibusimmodule_sources = [
     'ibusimmodule.c',
-  ])
+  ]
   libibusimmodule_headers = [
     'ibusimmodule.h',
   ]
@@ -53,7 +53,7 @@ if enable_introspection
   ]
 
   libibusimmodule = static_library('libibusimmodule',
-    libibusimmodule_sources,
+    files(libibusimmodule_sources),
     include_directories: [ config_h_inc, ],
     c_args: libibusimmodule_cflags,
     dependencies: libibusimmodule_deps,
@@ -113,3 +113,43 @@ configure_file(
 install_data('ibus.bash',
   install_dir: get_option('datadir') / 'bash-completion' / 'completions',
 )
+
+
+if get_option('tests')
+  tools_tests = []
+
+  bin_tests_cflags = [
+    '-DIBUS_LIBDIR="@0@"'.format(get_option('prefix') / get_option('libdir')),
+    '-DIBUS_TEST_BUILD',
+  ]
+
+  if enable_gtk4 or enable_gtk3
+    tools_tests += {
+      'name': 'bintest',
+      'extra_sources': libibusimmodule_sources,
+      'extra_deps': libibusimmodule_deps,
+      'dependencies': [ 'display' ],
+    }
+  endif
+
+  foreach _test : tools_tests
+    test_bin = executable(_test['name'],
+      files(['@0@.c'.format(_test['name'])] + _test.get('extra_sources', [])),
+      dependencies: ibus_tests_deps + _test.get('extra_deps', []),
+      c_args: bin_tests_cflags + libibusimmodule_cflags + ibus_tests_cflags,
+      include_directories: config_h_inc,
+      install: false,
+    )
+
+    timeout = _test.get('timeout', 30)
+
+    test(_test['name'], ibus_tests_runner,
+      args: [ test_bin, meson.current_source_dir() ],
+      env: environment(ibus_tests_env),
+      suite: [ 'tools' ] + _test.get('dependencies', []),
+      protocol: 'tap',
+      timeout: timeout,
+      is_parallel: false,
+    )
+  endforeach
+endif

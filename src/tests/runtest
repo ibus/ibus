@@ -27,12 +27,14 @@
 : ${TEST_GTK:=0}
 
 BUS_REQUIRED_TESTS="
+bintest
 ibus-bus
 ibus-config
 ibus-configservice
 ibus-factory
 ibus-inputcontext
 ibus-inputcontext-create
+ibus-immodule
 ibus-engine-switch
 ibus-compose
 ibus-keypress
@@ -200,6 +202,9 @@ run_test_case()
             GTK_IM_MODULE_FILE="$PWD/imcache"
             export GTK_IM_MODULE_FILE
             $GTK_QUERY_MODULE "$IM_IBUS_SO" > "$GTK_IM_MODULE_FILE"
+            mkdir -p "$PWD/lib/gtk-3.0/immodules"
+            cp "$IM_IBUS_SO" "$PWD/lib/gtk-3.0/immodules/."
+            export GTK_EXE_PREFIX="$PWD"
             ;;
         *)
             echo "NOT SUPPORT GTK_VERSION $TEST_GTK_VERSION"

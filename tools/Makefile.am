@@ -30,6 +30,7 @@ ibus_immodule_vapi = ibus-immodule-1.0.vapi
 libibus_emoji_dialog = \
     $(top_builddir)/ui/gtk3/libibus-emoji-dialog-@IBUS_API_VERSION@.la
 
+CFLAGS = $(TEST_CFLAGS)
 noinst_LTLIBRARIES = $(libibusimmodule)
 noinst_DATA =
 INTROSPECTION_GIRS =
@@ -89,6 +90,11 @@ ibus_SOURCES = \
 	main.vala \
 	$(NULL)
 
+ibus_CFLAGS = \
+    $(AM_CFLAGS) \
+    $(PRODUCT_CFLAGS) \
+	$(NULL)
+
 ibus_LDADD = \
 	$(AM_LDADD) \
 	$(NULL)
@@ -104,6 +110,7 @@ libibusimmodule_la_SOURCES = \
     $(NULL)
 libibusimmodule_la_CFLAGS = \
     @GLIB2_CFLAGS@                                      \
+    $(PRODUCT_CFLAGS) \
     -DGTK2_IM_MODULEDIR=\"$(GTK2_IM_MODULEDIR)\"        \
     -DGTK3_IM_MODULEDIR=\"$(GTK3_IM_MODULEDIR)\"        \
     -DGTK4_IM_MODULEDIR=\"$(GTK4_IM_MODULEDIR)\"        \
@@ -189,6 +196,52 @@ VAPIGEN_VAPIS += $(ibus_immodule_vapi)
 noinst_DATA += $(ibus_immodule_vapi)
 MAINTAINERCLEANFILES += $(ibus_immodule_vapi)
 DISTCLEANFILES += $(ibus_immodule_vapi)
+endif
+
+
+TESTS_C =
+
+if ENABLE_TESTS
+TESTS = \
+    $(TESTS_C)                      \
+    $(NULL)
+endif
+
+noinst_PROGRAMS = $(TESTS_C)
+
+TESTS_ENVIRONMENT = \
+    top_builddir=$(top_builddir) \
+    top_srcdir=$(top_srcdir) \
+    builddir=$(builddir) \
+    srcdir=$(srcdir) \
+    LD_LIBRARY_PATH="$(top_builddir)/src/.libs:$(top_builddir)/src" \
+    DISABLE_GUI_TESTS="$(DISABLE_GUI_TESTS)" \
+    DISABLE_DAEMONIZE_IN_TESTS="$(DISABLE_DAEMONIZE_IN_TESTS)" \
+    $(NULL)
+
+LOG_COMPILER = $(top_srcdir)/src/tests/runtest
+
+if ENABLE_GTK3_OR_4
+TESTS_C += bintest
+endif
+
+bintest_SOURCES = \
+    bintest.c                                            \
+    $(libibusimmodule_la_SOURCES)                        \
+    $(NULL)
+bintest_CFLAGS = \
+    $(libibusimmodule_la_CFLAGS)                        \
+    -UG_DISABLE_ASSERT                                  \
+    -DIBUS_LIBDIR=\"$(libdir)\"                         \
+    -DIBUS_TEST_BUILD                                   \
+    $(NULL)
+bintest_LDADD = $(libibusimmodule_la_LIBADD)
+if ENABLE_GTK4
+TESTS_ENVIRONMENT += TEST_GTK=1 TEST_GTK_VERSION=4
+else
+if ENABLE_GTK3
+TESTS_ENVIRONMENT += TEST_GTK=1 TEST_GTK_VERSION=3
+endif
 endif
 
 -include $(top_srcdir)/git.mk

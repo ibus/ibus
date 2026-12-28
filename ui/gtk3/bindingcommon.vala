@@ -225,8 +225,7 @@ class BindingCommon {
 
         if (Gtk.MAJOR_VERSION < 3 ||
             (Gtk.MAJOR_VERSION == 3 && Gtk.MINOR_VERSION < 20)) {
-            data = "GtkLabel { font-family: %s; font-size: %dpt; }"
-                           .printf(font_family_css, font_size);
+            data = "GtkLabel { font: %s; }".printf(custom_font);
         } else {
             data = "label { font-family: %s; font-size: %dpt; }"
                            .printf(font_family_css, font_size);

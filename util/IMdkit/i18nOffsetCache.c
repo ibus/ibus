@@ -84,6 +84,7 @@ void _Xi18nSetPropertyOffset (Xi18nOffsetCache *offset_cache, Atom key,
 
     if (++offset_cache->size > offset_cache->capacity) {
         Xi18nAtomOffsetPair *pair;
+        size_t old_capacity = offset_cache->capacity;
         offset_cache->capacity *= OFFSET_CACHE_GROWTH_FACTOR;
         pair = (Xi18nAtomOffsetPair *) realloc (data,
                 offset_cache->capacity * sizeof (Xi18nAtomOffsetPair));
@@ -91,6 +92,7 @@ void _Xi18nSetPropertyOffset (Xi18nOffsetCache *offset_cache, Atom key,
             offset_cache->data = pair;
         } else {
             offset_cache->data = data;
+            offset_cache->capacity = old_capacity;
             --offset_cache->size;
         }
         data = offset_cache->data;

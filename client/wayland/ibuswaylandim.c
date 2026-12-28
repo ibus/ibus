@@ -2272,6 +2272,12 @@ _process_key_event_repeat_delay_cb (gpointer user_data)
     if (event->count)
         return G_SOURCE_CONTINUE;
 
+    /* The key repeat was disabled while the key is pressed. */
+    if (priv->repeat_rate <= 0) {
+        event->count_cb_id = 0;
+        return G_SOURCE_REMOVE;
+    }
+
     event->count = 1;
     switch (_use_sync_mode) {
     case 1:
@@ -2350,13 +2356,17 @@ key_event_check_repeat (IBusWaylandIM       *wlim,
                 return TRUE;
             }
         }
+        /* Copy the keycode and modifier since Ctrl key has a delay. */
+        memcpy (&repeating_event, event, sizeof (IBusWaylandKeyEvent));
+        repeating_event.count_cb_id = 0;
+        repeating_event.count = 0;
+        /* Zero disables the key repeat in the client. */
+        if (priv->repeat_rate <= 0)
+            return TRUE;
         source = g_timeout_source_new (priv->repeat_delay);
         g_source_attach (source, NULL);
         g_source_unref (source);
-        /* Copy the keycode and modifier since Ctrl key has a delay. */
-        memcpy (&repeating_event, event, sizeof (IBusWaylandKeyEvent));
         repeating_event.count_cb_id = g_source_get_id (source);
-        repeating_event.count = 0;
         repeating_event.ibus_object_path =
                        g_strdup (g_dbus_proxy_get_object_path (
                                G_DBUS_PROXY (priv->ibuscontext)));

@@ -33,7 +33,8 @@
 #include "ibusregistry.h"
 
 #define IBUS_CACHE_MAGIC 0x49425553 /* "IBUS" */
-#define IBUS_CACHE_VERSION 0x00010522
+/* This version stores the GVariant payload in little-endian order. */
+#define IBUS_CACHE_VERSION 0x00010536
 
 enum {
     CHANGED,
@@ -365,6 +366,13 @@ ibus_registry_load_cache_file (IBusRegistry *registry,
         return FALSE;
     }
 
+#if G_BYTE_ORDER == G_BIG_ENDIAN
+    {
+        GVariant *native = g_variant_byteswap (variant);
+        g_variant_unref (variant);
+        variant = native;
+    }
+#endif
     ibus_registry_deserialize (registry, variant);
     g_variant_unref (variant);
     g_free (contents);
@@ -455,6 +463,13 @@ ibus_registry_save_cache_file (IBusRegistry *registry,
     g_free (cachedir);
 
     variant = ibus_serializable_serialize (IBUS_SERIALIZABLE (registry));
+#if G_BYTE_ORDER == G_BIG_ENDIAN
+    {
+        GVariant *little_endian = g_variant_byteswap (variant);
+        g_variant_unref (variant);
+        variant = little_endian;
+    }
+#endif
     length = 8 + g_variant_get_size (variant);
     p = contents = g_slice_alloc (length);
 

@@ -101,7 +101,7 @@ ibus_observed_path_serialize (IBusObservedPath *path,
     g_return_val_if_fail (retval, FALSE);
 
     g_variant_builder_add (builder, "s", path->path);
-    g_variant_builder_add (builder, "x", path->mtime);
+    g_variant_builder_add (builder, "x", (gint64) path->mtime);
 
     if (!priv->file_hash_list) {
         g_variant_builder_add (builder, "u", 0);
@@ -122,13 +122,15 @@ ibus_observed_path_deserialize (IBusObservedPath *path,
     IBusObservedPathPrivate *priv = IBUS_OBSERVED_PATH_GET_PRIVATE (path);
     gint retval;
     guint i, length = 0;
+    gint64 mtime;
 
     retval = IBUS_SERIALIZABLE_CLASS (ibus_observed_path_parent_class)->
             deserialize ((IBusSerializable *)path, variant);
     g_return_val_if_fail (retval, 0);
 
     ibus_g_variant_get_child_string (variant, retval++, &path->path);
-    g_variant_get_child (variant, retval++, "x", &path->mtime);
+    g_variant_get_child (variant, retval++, "x", &mtime);
+    path->mtime = mtime;
 
     if (g_variant_n_children (variant) < retval + 2)
         return retval;

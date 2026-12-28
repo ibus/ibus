@@ -105,7 +105,12 @@ gobject_dep = dependency('gobject-2.0', version: '>=' + min_glib_version)
 gio_dep = dependency('gio-2.0', version: '>=' + min_glib_version)
 gio_unix_dep = dependency('gio-unix-2.0', version: '>=' + min_glib_version)
 dbus_dep = dependency('dbus-1')
-json_glib_dep = dependency('json-glib-1.0', required: false)
+# Build the tools which generate data files for the build machine if programs
+# for the host machine cannot be run.
+use_native_tools = not meson.can_run_host_binaries()
+# Used by emoji-parser only.
+json_glib_dep = dependency('json-glib-1.0', required: false,
+                           native: use_native_tools)
 
 # Check to reconfigure build flags.
 # Could be failed due to no RPM_ARCH variable as meson-log.txt explaned.

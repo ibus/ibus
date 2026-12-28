@@ -144,11 +144,27 @@ ibus_linkflags = cc.get_supported_link_arguments(
   '-Wl,--version-script,@0@'.format(ibus_symbolmap),
 )
 
+# The tools below generate data files during the build.
+if use_native_tools
+  ibus_tools_deps = [
+    dependency('glib-2.0', version: '>=' + min_glib_version, native: true),
+    dependency('gobject-2.0', version: '>=' + min_glib_version, native: true),
+    dependency('gio-2.0', version: '>=' + min_glib_version, native: true),
+    dependency('gio-unix-2.0', version: '>=' + min_glib_version, native: true),
+  ]
+  # add_project_arguments() in the top directory is for the host machine only.
+  ibus_tools_cflags = ibus_lib_cflags + [ '-DHAVE_CONFIG_H' ]
+else
+  ibus_tools_deps = ibus_deps
+  ibus_tools_cflags = ibus_lib_cflags
+endif
+
 gen_internal_compose_table = executable('gen-internal-compose-table',
   sources: gen_internal_compose_table_sources,
-  c_args: ibus_lib_cflags,
+  c_args: ibus_tools_cflags,
   include_directories: config_h_inc,
-  dependencies: ibus_deps,
+  dependencies: ibus_tools_deps,
+  native: use_native_tools,
 )
 
 subdir('compose')
@@ -191,6 +207,35 @@ ibus_dep = declare_dependency(
   ],
   include_directories: include_directories('.'),
 )
+
+# The emoji and Unicode parsers use the libibus API.
+if use_native_tools and (get_option('emoji-dict') or get_option('unicode-dict'))
+  libibus_native = static_library('ibus-native',
+    [
+      ibus_sources,
+      ibus_version_h,
+      ibus_marshalers,
+      ibus_enums,
+      ibusresources,
+      files('ibuscomposetable.c'),
+    ],
+    dependencies: ibus_tools_deps,
+    c_args: ibus_tools_cflags,
+    include_directories: config_h_inc,
+    native: true,
+  )
+  ibus_parser_dep = declare_dependency(
+    link_with: libibus_native,
+    sources: [
+      ibus_enums[1],
+      ibus_marshalers[1],
+    ],
+    dependencies: ibus_tools_deps,
+    include_directories: include_directories('.'),
+  )
+else
+  ibus_parser_dep = ibus_dep
+endif
 
 # pkgconfig
 pkgconfig.generate(libibus,
@@ -261,9 +306,8 @@ for dict in list(dictdir.glob('**/*.dict')):
 
 if get_option('emoji-dict')
   emoji_parser_deps = [
-    glib_dep,
-    gobject_dep,
-    ibus_dep,
+    ibus_tools_deps,
+    ibus_parser_dep,
   ]
 
   if json_glib_dep.found()
@@ -273,8 +317,9 @@ if get_option('emoji-dict')
   emoji_parser = executable('emoji-parser',
     'emoji-parser.c',
     dependencies: emoji_parser_deps,
-    c_args: ibus_lib_cflags,
+    c_args: ibus_tools_cflags,
     include_directories: config_h_inc,
+    native: use_native_tools,
   )
 
   emoji_langs = run_command(
@@ -335,16 +380,16 @@ endif
 
 if get_option('unicode-dict')
   unicode_parser_deps = [
-    glib_dep,
-    gobject_dep,
-    ibus_dep,
+    ibus_tools_deps,
+    ibus_parser_dep,
   ]
 
   unicode_parser = executable('unicode-parser',
     'unicode-parser.c',
     dependencies: unicode_parser_deps,
-    c_args: ibus_lib_cflags,
+    c_args: ibus_tools_cflags,
     include_directories: config_h_inc,
+    native: use_native_tools,
   )
 
   unicode_names_dict = custom_target('unicode-names.dict',

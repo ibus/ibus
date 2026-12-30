@@ -78,6 +78,17 @@ public class CandidatePanel : Gtk.Box{
         m_is_wayland = is_wayland;
         m_no_wayland_panel = no_wayland_panel;
         m_toplevel = new Gtk.Window(Gtk.WindowType.POPUP);
+#if ENABLE_XIM && USE_GDK_WAYLAND
+        if (is_wayland && no_wayland_panel) {
+            var display = BindingCommon.get_xdisplay();
+            if (display != null) {
+                // X11 contexts have no parent for a Wayland popup. Use the
+                // X display so showing candidates cannot take their focus.
+                m_toplevel.set_screen(display.get_default_screen());
+                m_is_wayland = false;
+            }
+        }
+#endif
         m_toplevel.add_events(Gdk.EventMask.BUTTON_PRESS_MASK);
         m_toplevel.button_press_event.connect((w, e) => {
             if (e.button != 1 || (e.state & Gdk.ModifierType.CONTROL_MASK) == 0)

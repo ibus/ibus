@@ -94,6 +94,7 @@ EXTRA_DIST =                                    \
     $(NULL)
 
 if ENABLE_EMOJI_DICT
+if ENABLE_GTK3
 AM_VALAFLAGS += --define=EMOJI_DICT
 
 libibus_emoji_dialog = libibus-emoji-dialog-1.0.la
@@ -188,6 +189,8 @@ DISTCLEANFILES += $(ibus_emoji_dialog_vapi)
 
 endif
 #end of HAVE_INTROSPECTION
+endif
+# end of ENABLE_GTK3
 endif
 # end of ENABLE_EMOJI_DICT
 
